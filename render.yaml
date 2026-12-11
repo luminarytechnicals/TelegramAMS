@@ -21,7 +21,7 @@ projects:
               - key: TAMS_APP_PASSWORD
                 sync: false
               - key: FRONTEND_ORIGINS
-                value: https://luminarytams.luminarytechnicals.dpdns.org
+                value: https://luminarytams-backend.onrender.com
               - key: SESSION_NAME
                 value: luminarytams
               - key: LOGIN_METHOD
