@@ -120,6 +120,12 @@
   .btn-danger{border-color:var(--danger);color:var(--danger)}
   .btn-danger:hover{background:#f8717115}
   .btn:disabled{opacity:.4;cursor:not-allowed}
+  .dialog-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+  .dialog-search{flex:1 1 220px;min-width:180px;padding:9px 12px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);font:inherit;outline:none}
+  .dialog-search:focus,.dialog-filter:focus{border-color:var(--neon)}
+  .dialog-filter{flex:0 1 145px;min-width:120px;padding:9px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);font:inherit;outline:none}
+  .toolbar-count{font-size:11px;color:var(--muted);white-space:nowrap}
+  @media(max-width:600px){.dialog-toolbar{align-items:stretch}.dialog-toolbar>*{flex:1 1 100%;min-width:0}.dialog-toolbar .btn{justify-content:center}}
   /* INPUTS */
   input[type=text],input[type=tel],input[type=password]{
     width:100%;padding:9px 12px;background:var(--bg3);border:1px solid var(--border);
@@ -452,11 +458,12 @@
         <div class="card">
           <div class="card-header"><span class="card-title">👋 Welcome to LTMP</span></div>
           <div class="card-body" style="line-height:1.8;color:var(--dim)">
-            <p>Luminary Telegram Management Panel manages <strong style="color:var(--text)">your own</strong> Telegram account locally. Nothing leaves your PC.</p>
+            <p><strong style="color:var(--text)">LuminaryTAMS</strong> gives you a central view of the Telegram account connected to this workspace. Use search, filters, exports and guarded bulk actions to manage your dialogs.</p>
             <br>
-            <p><strong style="color:var(--neon)">Step 1 —</strong> Edit <code style="background:var(--bg3);padding:2px 6px;border-radius:4px">config.js</code> with your API ID and API Hash from <a href="https://my.telegram.org" style="color:var(--info)">my.telegram.org</a></p>
-            <p><strong style="color:var(--neon)">Step 2 —</strong> Run <code style="background:var(--bg3);padding:2px 6px;border-radius:4px">start.bat</code> to launch the backend</p>
-            <p><strong style="color:var(--neon)">Step 3 —</strong> Go to <strong>Login / Session</strong> in the sidebar to connect your account</p>
+            <p><strong style="color:var(--neon)">Step 1 —</strong> Connect your Telegram account using phone + OTP or QR code.</p>
+            <p><strong style="color:var(--neon)">Step 2 —</strong> Review your channels, groups and private chats from the navigation panel.</p>
+            <p><strong style="color:var(--neon)">Step 3 —</strong> Search or filter your list, export a CSV when needed, and confirm each bulk action before it runs.</p>
+            <p style="margin-top:10px;color:var(--warn);font-size:11px">Current release note: this backend still uses one shared Telegram session. Do not invite multiple independent users until per-user accounts and isolated sessions are implemented.</p>
             <br>
             <button class="btn btn-primary" onclick="loadDashboard()">🔄 Refresh Stats</button>
           </div>
@@ -573,6 +580,17 @@
           <button class="btn" onclick="loadDialogs('channel,group')">🔄 Refresh</button>
           <button class="btn btn-danger" id="bulk-leave-btn" onclick="bulkLeave()" disabled>🚪 Leave Selected</button>
         </div>
+        <div class="dialog-toolbar" aria-label="Search and filter channels and groups">
+          <input id="ch-search" class="dialog-search" type="search" placeholder="Search channels and groups…" oninput="renderChannels()" aria-label="Search channels and groups">
+          <select id="ch-filter" class="dialog-filter" onchange="renderChannels()" aria-label="Filter channels and groups">
+            <option value="all">All items</option><option value="unread">Unread only</option><option value="pinned">Pinned only</option><option value="archived">Archived only</option>
+          </select>
+          <select id="ch-sort" class="dialog-filter" onchange="renderChannels()" aria-label="Sort channels and groups">
+            <option value="name">Sort: Name</option><option value="recent">Sort: Recent</option><option value="oldest">Sort: Oldest</option><option value="unread">Sort: Unread</option>
+          </select>
+          <button class="btn" onclick="exportDialogs('channels')">⬇ Export CSV</button>
+          <span class="toolbar-count" id="ch-view-count" aria-live="polite"></span>
+        </div>
         <div id="ch-sel-info" class="hidden" style="background:var(--neon-d);border:1px solid #00e5b030;border-radius:6px;padding:8px 14px;margin-bottom:10px;font-size:12px;display:flex;align-items:center;gap:10px">
           <span style="color:var(--neon);font-weight:700" id="ch-sel-count">0</span>
           <span style="color:var(--dim)">selected —</span>
@@ -608,6 +626,17 @@
           <button class="btn" onclick="loadDialogs('chat')">🔄 Refresh</button>
           <button class="btn btn-danger" id="bulk-delete-btn" onclick="bulkDeleteChats()" disabled>🗑 Delete Selected</button>
         </div>
+        <div class="dialog-toolbar" aria-label="Search and filter private chats">
+          <input id="chat-search" class="dialog-search" type="search" placeholder="Search private chats…" oninput="renderChats()" aria-label="Search private chats">
+          <select id="chat-filter" class="dialog-filter" onchange="renderChats()" aria-label="Filter private chats">
+            <option value="all">All chats</option><option value="unread">Unread only</option><option value="pinned">Pinned only</option><option value="archived">Archived only</option>
+          </select>
+          <select id="chat-sort" class="dialog-filter" onchange="renderChats()" aria-label="Sort private chats">
+            <option value="name">Sort: Name</option><option value="recent">Sort: Recent</option><option value="oldest">Sort: Oldest</option><option value="unread">Sort: Unread</option>
+          </select>
+          <button class="btn" onclick="exportDialogs('chats')">⬇ Export CSV</button>
+          <span class="toolbar-count" id="chat-view-count" aria-live="polite"></span>
+        </div>
         <div class="card">
           <div class="tbl-wrap">
             <table>
@@ -631,6 +660,7 @@
       <div class="hidden" id="page-logs">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
           <div style="flex:1;font-size:14px;font-weight:600">📋 Activity Log</div>
+          <button class="btn" onclick="exportLogs()">⬇ Export log</button>
           <button class="btn" onclick="clearLog()">🗑 Clear</button>
         </div>
         <div class="card">
@@ -708,6 +738,8 @@ let loginMethod = 'phone';
 let authorized = false;
 let appAccessToken = sessionStorage.getItem('luminarytams_access_token') || '';
 let allDialogs = [];
+let loadedChannels = [];
+let loadedChats = [];
 let selectedChannels = new Set();
 let selectedChats = new Set();
 let qrActive = false;
@@ -1016,21 +1048,88 @@ async function loadDialogs(types) {
   allDialogs = r.dialogs;
   const filtered = allDialogs.filter(d=>types.split(',').includes(d.type));
   if(isChannels){
+    loadedChannels = filtered;
     selectedChannels.clear();
-    renderChannels(filtered);
+    renderChannels();
   } else {
+    loadedChats = filtered.filter(d=>d.type==='chat');
     selectedChats.clear();
-    renderChats(filtered.filter(d=>d.type==='chat'));
+    renderChats();
   }
   addLog('OK',`Loaded ${filtered.length} items`);
 }
 
+function filterAndSortDialogs(list, scope) {
+  const prefix = scope === 'channels' ? 'ch' : 'chat';
+  const query = (document.getElementById(prefix+'-search')?.value || '').trim().toLocaleLowerCase();
+  const filter = document.getElementById(prefix+'-filter')?.value || 'all';
+  const sort = document.getElementById(prefix+'-sort')?.value || 'name';
+  const result = (list || []).filter(d => {
+    const nameMatch = !query || String(d.name || '').toLocaleLowerCase().includes(query);
+    if(!nameMatch) return false;
+    if(filter === 'unread' && Number(d.unread || 0) <= 0) return false;
+    if(filter === 'pinned' && !d.pinned) return false;
+    if(filter === 'archived' && !d.archived) return false;
+    return true;
+  });
+  result.sort((a,b) => {
+    if(sort === 'unread') return Number(b.unread || 0) - Number(a.unread || 0) || String(a.name || '').localeCompare(String(b.name || ''));
+    if(sort === 'recent' || sort === 'oldest') {
+      const delta = new Date(a.date || 0).getTime() - new Date(b.date || 0).getTime();
+      return sort === 'recent' ? -delta : delta;
+    }
+    return String(a.name || '').localeCompare(String(b.name || ''), undefined, {sensitivity:'base'});
+  });
+  return result;
+}
+
+function csvCell(value) {
+  let text = String(value ?? '');
+  if(/^[=+@-]/.test(text) && !/^-?\\d+(\\.\\d+)?$/.test(text)) text = "'"+text;
+  return '"'+text.replace(/"/g,'""')+'"';
+}
+
+function downloadTextFile(filename, content, mimeType='text/plain;charset=utf-8') {
+  const blob = new Blob([content], {type:mimeType});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportDialogs(scope) {
+  const list = scope === 'channels' ? filterAndSortDialogs(loadedChannels,'channels') : filterAndSortDialogs(loadedChats,'chats');
+  if(!list.length) { addLog('WARN','There are no visible dialogs to export.'); return; }
+  const columns = ['id','name','type','unread','pinned','archived','date'];
+  const rows = [columns.join(','), ...list.map(d=>columns.map(key=>csvCell(d[key])).join(','))];
+  const filename = `luminarytams-${scope}-${new Date().toISOString().slice(0,10)}.csv`;
+  downloadTextFile(filename, String.fromCharCode(0xFEFF)+rows.join('\\r\\n'), 'text/csv;charset=utf-8');
+  addLog('OK',`Exported ${list.length} ${scope} to CSV.`);
+}
+
+function exportLogs() {
+  const lines = [...document.querySelectorAll('#main-log .log-line')].map(line =>
+    [...line.children].map(child=>child.textContent).join(' ')
+  );
+  if(!lines.length) { addLog('WARN','There are no activity entries to export.'); return; }
+  downloadTextFile(`luminarytams-activity-${new Date().toISOString().slice(0,10)}.txt`, lines.join('\\n'));
+  addLog('OK',`Exported ${lines.length} activity entries.`);
+}
+
 function renderChannels(list) {
+  if(Array.isArray(list)) loadedChannels = list;
   const tbody = document.getElementById('ch-body');
-  if(!list.length){ tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:30px">No channels or groups found</td></tr>'; return; }
-  tbody.innerHTML = list.map(d=>`
+  const view = filterAndSortDialogs(loadedChannels, 'channels');
+  const count = document.getElementById('ch-view-count');
+  if(count) count.textContent = `${view.length} of ${loadedChannels.length}`;
+  if(!view.length){ tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:30px">No matching channels or groups</td></tr>'; updateChSel(); return; }
+  tbody.innerHTML = view.map(d=>`
     <tr>
-      <td><input type="checkbox" class="ch-cb" data-id="${d.id}" onchange="channelCbChange(this)"></td>
+      <td><input type="checkbox" class="ch-cb" data-id="${d.id}" ${selectedChannels.has(String(d.id))?'checked':''} onchange="channelCbChange(this)"></td>
       <td style="color:var(--text);font-weight:500">${esc(d.name||'Unknown')}</td>
       <td><span class="badge ${d.type==='channel'?'badge-blue':'badge-yellow'}">${d.type}</span></td>
       <td>${d.unread>0?`<span style="background:var(--danger);color:#fff;padding:1px 7px;border-radius:8px;font-size:10px;font-weight:700">${d.unread}</span>`:'<span style="color:var(--muted)">0</span>'}</td>
@@ -1039,20 +1138,26 @@ function renderChannels(list) {
         <button class="btn" style="padding:3px 9px;font-size:11px" onclick="archiveOne(${d.id},'${esc(d.name||'')}')">📦 Archive</button>
       </td>
     </tr>`).join('');
+  updateChSel();
 }
 
 function renderChats(list) {
+  if(Array.isArray(list)) loadedChats = list;
   const tbody = document.getElementById('chat-body');
-  if(!list.length){ tbody.innerHTML='<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:30px">No private chats found</td></tr>'; return; }
-  tbody.innerHTML = list.map(d=>`
+  const view = filterAndSortDialogs(loadedChats, 'chats');
+  const count = document.getElementById('chat-view-count');
+  if(count) count.textContent = `${view.length} of ${loadedChats.length}`;
+  if(!view.length){ tbody.innerHTML='<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:30px">No matching private chats</td></tr>'; updateChatSel(); return; }
+  tbody.innerHTML = view.map(d=>`
     <tr>
-      <td><input type="checkbox" class="chat-cb" data-id="${d.id}" onchange="chatCbChange(this)"></td>
+      <td><input type="checkbox" class="chat-cb" data-id="${d.id}" ${selectedChats.has(String(d.id))?'checked':''} onchange="chatCbChange(this)"></td>
       <td style="color:var(--text);font-weight:500">${esc(d.name||'Unknown')}</td>
       <td>${d.unread>0?`<span style="background:var(--danger);color:#fff;padding:1px 7px;border-radius:8px;font-size:10px;font-weight:700">${d.unread}</span>`:'<span style="color:var(--muted)">0</span>'}</td>
       <td>
         <button class="btn btn-danger" style="padding:3px 9px;font-size:11px" onclick="deleteChat(${d.id},'${esc(d.name||'')}')">🗑 Delete</button>
       </td>
     </tr>`).join('');
+  updateChatSel();
 }
 
 function esc(s){ return String(s).replace(/['"<>&]/g, c=>({'\'':'&#39;','"':'&quot;','<':'&lt;','>':'&gt;','&':'&amp;'}[c])); }
@@ -1065,21 +1170,32 @@ function channelCbChange(cb) {
 }
 function toggleAllChannels(master) {
   document.querySelectorAll('.ch-cb').forEach(cb=>{ cb.checked=master.checked; channelCbChange(cb); });
+  updateChSel();
 }
 function updateChSel() {
   const n = selectedChannels.size;
   document.getElementById('ch-sel-count').textContent = n;
   document.getElementById('ch-sel-info').classList.toggle('hidden', n===0);
   document.getElementById('bulk-leave-btn').disabled = n===0;
+  const boxes = [...document.querySelectorAll('.ch-cb')];
+  const master = document.getElementById('ch-all-cb');
+  if(master) { master.checked = boxes.length>0 && boxes.every(cb=>cb.checked); master.indeterminate = boxes.some(cb=>cb.checked) && !master.checked; }
 }
 
 function chatCbChange(cb) {
   const id = cb.dataset.id;
   if(cb.checked) selectedChats.add(id); else selectedChats.delete(id);
-  document.getElementById('bulk-delete-btn').disabled = selectedChats.size===0;
+  updateChatSel();
 }
 function toggleAllChats(master) {
   document.querySelectorAll('.chat-cb').forEach(cb=>{ cb.checked=master.checked; chatCbChange(cb); });
+  updateChatSel();
+}
+function updateChatSel() {
+  document.getElementById('bulk-delete-btn').disabled = selectedChats.size===0;
+  const boxes = [...document.querySelectorAll('.chat-cb')];
+  const master = document.getElementById('chat-all-cb');
+  if(master) { master.checked = boxes.length>0 && boxes.every(cb=>cb.checked); master.indeterminate = boxes.some(cb=>cb.checked) && !master.checked; }
 }
 
 // ── actions ───────────────────────────────────────────────────
@@ -1106,47 +1222,67 @@ async function deleteChat(id, name) {
   else addLog('ERROR',`Failed to delete ${name}`);
 }
 
-async function bulkLeave() {
-  const ids = [...selectedChannels];
+async function runBulkOperation(ids, config) {
   if(!ids.length) return;
-  if(!await showConfirm('Bulk Leave', `Leave ${ids.length} channels/groups?`, true)) return;
-  addLog('INFO',`Bulk leaving ${ids.length} channels (rate-limited 8/min)…`);
-  let done=0;
-  for(const id of ids){
-    const d = allDialogs.find(x=>String(x.id)===id);
-    const r = await api('/api/dialog/leave','POST',{id});
-    if(r&&r.status==='left'){ done++; addLog('OK',`Left: ${d?.name||id}`); }
-    else addLog('WARN',`Could not leave: ${d?.name||id}`);
-    await sleep(7500); // ~8 per minute
+  const items = ids.map(id => allDialogs.find(x=>String(x.id)===String(id))).filter(Boolean);
+  const preview = items.slice(0,4).map(item=>item.name || String(item.id)).join(', ');
+  const remaining = Math.max(0,items.length-4);
+  const estimatedSeconds = Math.ceil(Math.max(0,items.length-1)*7.6);
+  const message = `${config.confirmText}\\n\\nSelected: ${items.length}\\n${preview}${remaining ? ` and ${remaining} more` : ''}\\n\\nEstimated minimum run time: about ${estimatedSeconds} seconds. The operation will stop if the server signals a rate limit.`;
+  if(!await showConfirm(config.title,message,config.dangerous)) return;
+  let completed = 0, failed = 0, attempted = 0, stoppedByLimit = false;
+  for(let i=0;i<items.length;i++) {
+    const item = items[i];
+    attempted++;
+    addLog('INFO',`${config.verb} ${item.name || item.id} (${i+1}/${items.length})…`);
+    const result = await api(config.endpoint,'POST',config.body(item));
+    if(result && result.status === config.successStatus) {
+      completed++;
+      addLog('OK',`${config.past}: ${item.name || item.id}`);
+    } else {
+      failed++;
+      const reason = result?.detail || result?.message || result?.status || 'Operation failed';
+      addLog('WARN',`${config.verb} failed for ${item.name || item.id}: ${reason}`);
+      if(result && (result.status === 429 || /rate limit|too many requests/i.test(String(reason)))) {
+        stoppedByLimit = true;
+        addLog('WARN','Bulk operation stopped because the backend rate limit was reached.');
+        break;
+      }
+    }
+    if(i < items.length-1) await sleep(7600);
   }
-  addLog('OK',`Bulk leave done — ${done}/${ids.length} left`);
-  loadDialogs('channel,group');
+  addLog(completed ? 'OK' : 'WARN',`${config.past} finished: ${completed} succeeded, ${failed} failed, ${items.length-attempted} not attempted.${stoppedByLimit ? ' Stopped by rate limit.' : ''}`);
+  await loadDialogs(config.reloadType);
+}
+
+async function bulkLeave() {
+  return runBulkOperation([...selectedChannels], {
+    title:'Bulk leave channels and groups',
+    confirmText:'You are about to leave every selected channel or group. This cannot be undone automatically.',
+    dangerous:true, verb:'Leaving', past:'Bulk leave',
+    endpoint:'/api/dialog/leave', body:item=>({id:item.id}),
+    successStatus:'left', reloadType:'channel,group'
+  });
 }
 
 async function bulkArchive() {
-  const ids = [...selectedChannels];
-  if(!ids.length) return;
-  addLog('INFO',`Archiving ${ids.length} items…`);
-  for(const id of ids){
-    const d = allDialogs.find(x=>String(x.id)===id);
-    await api('/api/dialog/archive','POST',{id});
-    addLog('OK',`Archived: ${d?.name||id}`);
-    await sleep(1500);
-  }
-  addLog('OK','Archive done'); loadDialogs('channel,group');
+  return runBulkOperation([...selectedChannels], {
+    title:'Bulk archive channels and groups',
+    confirmText:'You are about to archive every selected channel or group. You can usually move them back later.',
+    dangerous:false, verb:'Archiving', past:'Bulk archive',
+    endpoint:'/api/dialog/archive', body:item=>({id:item.id}),
+    successStatus:'archived', reloadType:'channel,group'
+  });
 }
 
 async function bulkDeleteChats() {
-  const ids = [...selectedChats];
-  if(!ids.length) return;
-  if(!await showConfirm('Bulk Delete Chats', `Delete ${ids.length} chats? Cannot be undone.`, true)) return;
-  for(const id of ids){
-    const d = allDialogs.find(x=>String(x.id)===id);
-    await api('/api/dialog/delete_history','POST',{id, revoke:false});
-    addLog('OK',`Deleted: ${d?.name||id}`);
-    await sleep(2000);
-  }
-  addLog('OK','Bulk delete done'); loadDialogs('chat');
+  return runBulkOperation([...selectedChats], {
+    title:'Bulk delete chat history',
+    confirmText:'You are about to delete the selected chat histories. This action may be irreversible.',
+    dangerous:true, verb:'Deleting chat history for', past:'Bulk delete',
+    endpoint:'/api/dialog/delete_history', body:item=>({id:item.id,revoke:false}),
+    successStatus:'deleted', reloadType:'chat'
+  });
 }
 
 function sleep(ms){ return new Promise(r=>setTimeout(r,ms)); }
@@ -1293,7 +1429,12 @@ async function submit2FA() {
   else showLoginAlert('err', r.message||'Wrong password');
 }
 
-function clearLog() { document.getElementById('main-log').innerHTML=''; }
+async function clearLog() {
+  const count = document.querySelectorAll('#main-log .log-line').length;
+  if(!count) return;
+  if(!await showConfirm('Clear activity log',`Remove ${count} visible activity entries from this browser session?`,true)) return;
+  document.getElementById('main-log').replaceChildren();
+}
 
 // ── websocket ─────────────────────────────────────────────────
 function connectWS() {
@@ -1368,7 +1509,7 @@ if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }
 setInterval(checkStatus, 15000);
-addLog('INFO','LTMP: Luminary Telegram Management Panel started — checking backend…');
+addLog('INFO','LuminaryTAMS started — checking backend connection…');
 handleHash();
 </script>
 </body>
