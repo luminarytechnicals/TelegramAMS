@@ -49,7 +49,7 @@ Required Render environment variables:
 - `API_HASH`: Telegram application hash from https://my.telegram.org.
 - `TAMS_APP_PASSWORD`: strong private application password, minimum 24 characters.
 
-The Blueprint also configures `FRONTEND_ORIGINS`, `SESSION_NAME`, `STORAGE_DIR`, rate limits, Singapore region and a 1 GB persistent disk. The disk is required so the Telethon session survives restarts and deploys.
+The Blueprint configures the Render-hosted same-origin frontend at `https://luminarytams-backend.onrender.com`, `SESSION_NAME`, `STORAGE_DIR`, rate limits, Singapore region and a 1 GB persistent disk. The disk is required so the Telethon session survives restarts and deploys.
 
 The persistent disk requires a paid Render web-service plan. Review the Render plan and disk before applying the Blueprint. Do not deploy this backend as a public, unauthenticated Telegram controller.
 
