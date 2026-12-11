@@ -1124,6 +1124,8 @@ function renderChannels(list) {
   if(Array.isArray(list)) loadedChannels = list;
   const tbody = document.getElementById('ch-body');
   const view = filterAndSortDialogs(loadedChannels, 'channels');
+  const visibleIds = new Set(view.map(item=>String(item.id)));
+  for(const id of [...selectedChannels]) if(!visibleIds.has(String(id))) selectedChannels.delete(id);
   const count = document.getElementById('ch-view-count');
   if(count) count.textContent = `${view.length} of ${loadedChannels.length}`;
   if(!view.length){ tbody.innerHTML='<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:30px">No matching channels or groups</td></tr>'; updateChSel(); return; }
@@ -1145,6 +1147,8 @@ function renderChats(list) {
   if(Array.isArray(list)) loadedChats = list;
   const tbody = document.getElementById('chat-body');
   const view = filterAndSortDialogs(loadedChats, 'chats');
+  const visibleIds = new Set(view.map(item=>String(item.id)));
+  for(const id of [...selectedChats]) if(!visibleIds.has(String(id))) selectedChats.delete(id);
   const count = document.getElementById('chat-view-count');
   if(count) count.textContent = `${view.length} of ${loadedChats.length}`;
   if(!view.length){ tbody.innerHTML='<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:30px">No matching private chats</td></tr>'; updateChatSel(); return; }
