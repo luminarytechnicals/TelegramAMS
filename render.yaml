@@ -1,34 +1,40 @@
-services:
-  - type: web
-    name: tgcontrol-backend
-    env: python
-    rootDir: backend
-    buildCommand: python -m pip install -r requirements.txt
-    startCommand: python -m uvicorn server:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /api/health
-    envVars:
-      - key: API_ID
-        sync: false
-      - key: API_HASH
-        sync: false
-      - key: PHONE
-        sync: false
-      - key: SESSION_NAME
-        value: my_account
-      - key: LOGIN_METHOD
-        value: phone
-      - key: STORAGE_DIR
-        value: /var/data
-      - key: FRONTEND_ORIGINS
-        sync: false
-    disk:
-      name: tgcontrol-sessions
-      mountPath: /var/data
-      sizeGB: 1
-
-  - type: web
-    name: tgcontrol-frontend
-    env: static
-    rootDir: frontend
-    buildCommand: echo "No build step required"
-    staticPublishPath: .
+projects:
+  - name: Telegram AMS
+    environments:
+      - name: production
+        services:
+          - type: web
+            name: luminarytams-backend
+            runtime: python
+            region: singapore
+            plan: starter
+            rootDir: backend
+            buildCommand: python -m pip install -r requirements.txt
+            startCommand: python -m uvicorn server:app --host 0.0.0.0 --port $PORT
+            healthCheckPath: /api/health
+            autoDeployTrigger: checksPass
+            envVars:
+              - key: API_ID
+                sync: false
+              - key: API_HASH
+                sync: false
+              - key: TAMS_APP_PASSWORD
+                sync: false
+              - key: FRONTEND_ORIGINS
+                value: https://luminarytams.luminarytechnicals.dpdns.org
+              - key: SESSION_NAME
+                value: luminarytams
+              - key: LOGIN_METHOD
+                value: phone
+              - key: STORAGE_DIR
+                value: /var/data
+              - key: ACTIONS_PER_MINUTE
+                value: "8"
+              - key: FLOOD_WAIT_BUFFER
+                value: "5"
+              - key: TAMS_TOKEN_TTL_SECONDS
+                value: "43200"
+            disk:
+              name: luminarytams-session-data
+              mountPath: /var/data
+              sizeGB: 1
