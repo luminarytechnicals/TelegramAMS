@@ -5,12 +5,16 @@ Start with: uvicorn server:app --host 0.0.0.0 --port $PORT
 """
 
 import asyncio
+import base64
+import hashlib
+import hmac
+import io
 import json
 import os
-import sys
 import qrcode
-import io
-import base64
+import secrets
+import time
+from collections import deque
 from pathlib import Path
 from contextlib import asynccontextmanager
 
@@ -23,7 +27,7 @@ if _env_file.exists():
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import JSONResponse
 import uvicorn
 
 from telethon import TelegramClient, events
@@ -33,158 +37,193 @@ from telethon.errors import (
 )
 from telethon.tl.functions.messages import ReadHistoryRequest
 
-# ── Mock Telegram Client for Sandbox Mode ────────────────────────────────────
-class MockUser:
-    def __init__(self):
-        self.first_name = "Demo"
-        self.last_name = "User"
-        self.username = "demouser"
-        self.phone = "919999999999"
-        self.id = 123456789
-
-class MockDialog:
-    def __init__(self, id, name, type_, unread=0, pinned=False, archived=False):
-        self.id = id
-        self.name = name
-        self.type = type_
-        self.is_channel = type_ == "channel"
-        self.is_group = type_ == "group"
-        self.unread_count = unread
-        self.pinned = pinned
-        self.archived = archived
-        self.date = "2026-05-17 12:00:00"
-        self.entity = self  # mock entity reference
-
-class MockSentCode:
-    def __init__(self):
-        self.phone_code_hash = "mock_hash_12345"
-
-class MockTelegramClient:
-    def __init__(self, session, api_id, api_hash):
-        self._connected = False
-        self._authorized = False
-
-    async def connect(self):
-        self._connected = True
-
-    def is_connected(self):
-        return self._connected
-
-    async def is_user_authorized(self):
-        return self._authorized
-
-    async def get_me(self):
-        return MockUser()
-
-    async def send_code_request(self, phone):
-        return MockSentCode()
-
-    async def sign_in(self, phone=None, code=None, phone_code_hash=None, password=None):
-        if code == "12345":
-            self._authorized = True
-        elif password == "password":
-            self._authorized = True
-        else:
-            raise PhoneCodeInvalidError(request=None)
-
-    async def log_out(self):
-        self._authorized = False
-
-    async def get_dialogs(self, limit=100):
-        return [
-            MockDialog(1001, "Tech Hackers Channel", "channel", unread=27),
-            MockDialog(1002, "Global Tech Community", "group", unread=8),
-            MockDialog(1003, "Spam Channel", "channel", unread=142),
-            MockDialog(1004, "Developer Chat", "chat", unread=0),
-            MockDialog(1005, "Work Project Updates", "group", unread=0, pinned=True),
-            MockDialog(1006, "Archived Crypto News", "channel", unread=0, archived=True),
-        ]
-
-    async def get_entity(self, id):
-        class MockEntity:
-            def __init__(self, id): self.id = id
-        return MockEntity(id)
-
-    async def get_input_entity(self, entity):
-        return entity
-
-    async def delete_dialog(self, entity, revoke=False):
-        pass
-
-    async def qr_login(self):
-        class MockQR:
-            url = "tg://qr?token=mocktoken"
-            async def wait(self): await asyncio.sleep(999)
-            async def recreate(self): pass
-        return MockQR()
-
-    async def __call__(self, request):
-        class MockTokenResult:
-            def __init__(self): self.token = b"mock_token_bytes_sandbox_12345"
-        return MockTokenResult()
+# This service never simulates a Telegram account. Missing Telegram credentials
+# keep the API in a configuration-required state instead of enabling a mock login.
 
 
 # ── Load Config ───────────────────────────────────────────────────────────────
-SANDBOX_MODE = False
-api_id_str  = os.environ.get("API_ID", "")
-api_hash_str = os.environ.get("API_HASH", "")
+api_id_str = os.environ.get("API_ID", "").strip()
+api_hash_str = os.environ.get("API_HASH", "").strip()
+TELEGRAM_CONFIGURED = bool(api_id_str and api_hash_str)
 
-if not api_id_str or not api_hash_str:
-    print("\n" + "="*70)
-    print("[SANDBOX MODE] No API_ID / API_HASH found in environment.")
-    print("  Local: fill in backend/data/backend.env")
-    print("  Render: set API_ID and API_HASH in dashboard → Environment")
-    print("="*70 + "\n")
-    SANDBOX_MODE = True
-    API_ID = 12345
-    API_HASH = "sandbox_hash"
-else:
+if TELEGRAM_CONFIGURED:
     try:
-        API_ID   = int(api_id_str)
-        API_HASH = api_hash_str
-    except ValueError:
-        print("\n[INVALID API_ID] Falling back to sandbox mode\n")
-        SANDBOX_MODE = True
-        API_ID   = 12345
-        API_HASH = "sandbox_hash"
+        API_ID = int(api_id_str)
+    except ValueError as exc:
+        raise RuntimeError("API_ID must be an integer.") from exc
+    API_HASH = api_hash_str
+else:
+    API_ID = None
+    API_HASH = None
 
-PHONE        = os.environ.get("PHONE", "")
-SESSION      = os.environ.get("SESSION_NAME", "my_account")
-PORT         = int(os.environ.get("PORT", 3421))
+PHONE = os.environ.get("PHONE", "").strip()
+SESSION = os.environ.get("SESSION_NAME", "luminarytams").strip()
+if not SESSION or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for ch in SESSION):
+    raise RuntimeError("SESSION_NAME may contain only letters, numbers, underscores, and hyphens.")
+
+PORT = int(os.environ.get("PORT", "10000"))
 LOGIN_METHOD = os.environ.get("LOGIN_METHOD", "phone").lower()
-RATE_LIMIT   = max(1, int(os.environ.get("ACTIONS_PER_MINUTE", 8)))
-FLOOD_BUFFER = max(0, int(os.environ.get("FLOOD_WAIT_BUFFER", 5)))
-FRONTEND_ORIGINS = [o.strip() for o in os.environ.get("FRONTEND_ORIGINS", "").split(",") if o.strip()]
-if not FRONTEND_ORIGINS:
-    FRONTEND_ORIGINS = ["http://localhost:3421", "http://127.0.0.1:3421", "http://localhost:5500", "http://127.0.0.1:5500"]
+if LOGIN_METHOD not in {"phone", "qr"}:
+    LOGIN_METHOD = "phone"
 
-# Storage: Render sets STORAGE_DIR=/var/data via render.yaml disk mount
-STORAGE_DIR  = Path(os.environ.get("STORAGE_DIR", str(Path(__file__).parent / "data")))
+RATE_LIMIT = max(1, int(os.environ.get("ACTIONS_PER_MINUTE", "8")))
+FLOOD_BUFFER = max(0, int(os.environ.get("FLOOD_WAIT_BUFFER", "5")))
+TAMS_APP_PASSWORD = os.environ.get("TAMS_APP_PASSWORD", "")
+AUTH_CONFIGURED = len(TAMS_APP_PASSWORD) >= 24
+TOKEN_TTL_SECONDS = max(900, int(os.environ.get("TAMS_TOKEN_TTL_SECONDS", "43200")))
+
+FRONTEND_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.environ.get("FRONTEND_ORIGINS", "").split(",")
+    if origin.strip()
+]
+if not FRONTEND_ORIGINS:
+    FRONTEND_ORIGINS = [
+        "http://localhost:3421",
+        "http://127.0.0.1:3421",
+        "http://localhost:5500",
+        "http://127.0.0.1:5500",
+    ]
+
+# Render mounts the persistent disk at /var/data. Local development uses backend/data.
+STORAGE_DIR = Path(os.environ.get("STORAGE_DIR", str(Path(__file__).parent / "data")))
 SESSION_FILE = STORAGE_DIR / SESSION
 
+ACTION_PATHS = {
+    "/api/login/start",
+    "/api/login/submit_code",
+    "/api/login/submit_2fa",
+    "/api/logout",
+    "/api/dialogs/read_all",
+    "/api/dialog/leave",
+    "/api/dialog/archive",
+    "/api/dialog/delete_history",
+}
+action_timestamps = deque()
+auth_attempts = {}
 
 # ── App Setup ─────────────────────────────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup
-    c = get_client()
-    await c.connect()
-    print(f"[OK] LTMP backend running — sandbox={SANDBOX_MODE} port={PORT}")
+    print(f"[OK] LuminaryTAMS API starting — telegram_configured={TELEGRAM_CONFIGURED}")
+    if not AUTH_CONFIGURED:
+        print("[CONFIG] Set TAMS_APP_PASSWORD (minimum 24 characters) before using protected API routes.")
     yield
-    # Shutdown (nothing to clean up)
+    if client is not None and client.is_connected():
+        await client.disconnect()
 
-app = FastAPI(title="LTMP", docs_url=None, lifespan=lifespan)
+app = FastAPI(title="LuminaryTAMS API", docs_url=None, redoc_url=None, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=FRONTEND_ORIGINS,
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 client: TelegramClient = None
 ws_clients: list[WebSocket] = []
 login_state = {"step": "idle", "phone_code_hash": None}
+
+
+# ── Application access authentication ─────────────────────────────────────────
+def _b64url(data: bytes) -> str:
+    import base64
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+
+def issue_access_token() -> str:
+    payload = _b64url(json.dumps({
+        "exp": int(time.time()) + TOKEN_TTL_SECONDS,
+        "nonce": secrets.token_hex(12),
+    }, separators=(",", ":")).encode("utf-8"))
+    signature = _b64url(hmac.new(
+        TAMS_APP_PASSWORD.encode("utf-8"),
+        payload.encode("ascii"),
+        hashlib.sha256,
+    ).digest())
+    return f"{payload}.{signature}"
+
+
+def valid_access_token(token: str) -> bool:
+    if not AUTH_CONFIGURED or not token or "." not in token:
+        return False
+    try:
+        payload, supplied_signature = token.split(".", 1)
+        expected_signature = _b64url(hmac.new(
+            TAMS_APP_PASSWORD.encode("utf-8"),
+            payload.encode("ascii"),
+            hashlib.sha256,
+        ).digest())
+        if not hmac.compare_digest(supplied_signature, expected_signature):
+            return False
+        padded = payload + ("=" * (-len(payload) % 4))
+        claims = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")))
+        return isinstance(claims.get("exp"), int) and claims["exp"] > int(time.time())
+    except (ValueError, TypeError, json.JSONDecodeError):
+        return False
+
+
+def _allow_login_attempt(ip: str) -> bool:
+    now = time.monotonic()
+    attempts = auth_attempts.setdefault(ip, deque())
+    while attempts and now - attempts[0] > 600:
+        attempts.popleft()
+    if len(attempts) >= 5:
+        return False
+    attempts.append(now)
+    return True
+
+
+@app.post("/api/auth/login")
+async def app_login(body: dict, request: Request):
+    if not AUTH_CONFIGURED:
+        raise HTTPException(
+            status_code=503,
+            detail="Application access is not configured. Set TAMS_APP_PASSWORD in the service environment.",
+        )
+    remote_ip = request.client.host if request.client else "unknown"
+    if not _allow_login_attempt(remote_ip):
+        raise HTTPException(status_code=429, detail="Too many login attempts. Try again later.")
+    supplied = body.get("password", "")
+    if not isinstance(supplied, str) or not hmac.compare_digest(supplied, TAMS_APP_PASSWORD):
+        raise HTTPException(status_code=401, detail="Invalid application password.")
+    return {
+        "access_token": issue_access_token(),
+        "token_type": "bearer",
+        "expires_in": TOKEN_TTL_SECONDS,
+    }
+
+
+@app.middleware("http")
+async def require_application_access(request: Request, call_next):
+    path = request.url.path
+    if request.method == "OPTIONS" or not path.startswith("/api/"):
+        return await call_next(request)
+    if path in {"/api/health", "/api/auth/login"}:
+        return await call_next(request)
+    if not AUTH_CONFIGURED:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "Application access is not configured."},
+        )
+    authorization = request.headers.get("authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not valid_access_token(token.strip()):
+        return JSONResponse(status_code=401, content={"detail": "Authentication required."})
+    if request.method == "POST" and path in ACTION_PATHS:
+        now = time.monotonic()
+        while action_timestamps and now - action_timestamps[0] >= 60:
+            action_timestamps.popleft()
+        if len(action_timestamps) >= RATE_LIMIT:
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Action rate limit reached. Try again shortly."},
+            )
+        action_timestamps.append(now)
+    return await call_next(request)
+
+
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -210,12 +249,14 @@ async def safe_action(fn, *args, **kwargs):
 
 def get_client():
     global client
+    if not TELEGRAM_CONFIGURED:
+        raise HTTPException(
+            status_code=503,
+            detail="Telegram is not configured. Set API_ID and API_HASH in the service environment.",
+        )
     if client is None:
-        if SANDBOX_MODE:
-            client = MockTelegramClient(str(SESSION_FILE), API_ID, API_HASH)
-        else:
-            STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-            client = TelegramClient(str(SESSION_FILE), API_ID, API_HASH)
+        STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+        client = TelegramClient(str(SESSION_FILE), API_ID, API_HASH)
     return client
 
 
@@ -240,7 +281,13 @@ async def qr_waiter_task(qr_login_obj):
 # ── Auth Routes ───────────────────────────────────────────────────────────────
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "sandbox": SANDBOX_MODE, "telegram_connected": bool(get_client().is_connected())}
+    # Public liveness endpoint: never expose account/session/profile information here.
+    return {
+        "status": "ok",
+        "service": "LuminaryTAMS",
+        "telegram_configured": TELEGRAM_CONFIGURED,
+        "application_auth_configured": AUTH_CONFIGURED,
+    }
 
 
 @app.get("/api/status")
@@ -254,16 +301,14 @@ async def status():
     if authorized:
         login_state["step"] = "authorized"
         me = await c.get_me()
-        pfp_base64 = None
-        if not SANDBOX_MODE:
-            if cached_pfp is None:
-                try:
-                    pfp_bytes = await c.download_profile_photo(me, file=bytes)
-                    if pfp_bytes:
-                        cached_pfp = base64.b64encode(pfp_bytes).decode("utf-8")
-                except Exception:
-                    pass
-            pfp_base64 = cached_pfp
+        if cached_pfp is None:
+            try:
+                pfp_bytes = await c.download_profile_photo(me, file=bytes)
+                if pfp_bytes:
+                    cached_pfp = base64.b64encode(pfp_bytes).decode("utf-8")
+            except Exception:
+                pass
+        pfp_base64 = cached_pfp
         return {
             "connected": True,
             "authorized": True,
@@ -294,6 +339,8 @@ async def login_start(request: Request):
         return {"status": "already_authorized"}
 
     method = body.get("method", LOGIN_METHOD)
+    if method not in {"phone", "qr"}:
+        raise HTTPException(status_code=400, detail="Login method must be phone or qr.")
 
     if method == "qr":
         global current_qr_login, current_qr_task
@@ -316,7 +363,9 @@ async def login_start(request: Request):
         return {"status": "qr_generated", "qr_base64": qr_b64, "tg_url": tg_url}
 
     else:
-        phone = body.get("phone", PHONE)
+        phone = str(body.get("phone") or PHONE).strip()
+        if not phone:
+            raise HTTPException(status_code=400, detail="Enter the Telegram phone number.")
         sent = await c.send_code_request(phone)
         login_state["step"] = "code_sent"
         login_state["phone_code_hash"] = sent.phone_code_hash
@@ -326,7 +375,11 @@ async def login_start(request: Request):
 
 @app.post("/api/login/submit_code")
 async def submit_code(body: dict):
-    code = body.get("code", "").strip()
+    code = str(body.get("code", "")).strip()
+    if not login_state.get("phone") or not login_state.get("phone_code_hash"):
+        raise HTTPException(status_code=409, detail="Start a phone login before submitting an OTP.")
+    if not code:
+        raise HTTPException(status_code=400, detail="Enter the Telegram OTP.")
     c = get_client()
     try:
         await c.sign_in(
@@ -356,8 +409,8 @@ async def submit_2fa(body: dict):
         me = await c.get_me()
         await broadcast("authorized", {"name": me.first_name})
         return {"status": "authorized"}
-    except Exception as e:
-        return {"status": "error", "message": str(e)}
+    except Exception:
+        return {"status": "error", "message": "Telegram 2FA verification failed."}
 
 
 @app.post("/api/logout")
@@ -426,10 +479,7 @@ async def read_all_dialogs(request: Request):
 
         if d.unread_count > 0:
             try:
-                if SANDBOX_MODE:
-                    pass  # mock — nothing to call
-                else:
-                    await c(ReadHistoryRequest(peer=d.entity, max_id=0))
+                await c(ReadHistoryRequest(peer=d.entity, max_id=0))
                 count += 1
             except Exception as e:
                 print(f"Error marking {d.name} as read: {e}")
@@ -500,7 +550,14 @@ async def delete_history(body: dict):
 # ── WebSocket ─────────────────────────────────────────────────────────────────
 @app.websocket("/ws")
 async def websocket_endpoint(ws: WebSocket):
-    await ws.accept()
+    # Browser WebSocket cannot set Authorization headers; use the negotiated
+    # subprotocol pair ["tams-auth", "<short-lived-access-token>"] instead.
+    protocols = ws.scope.get("subprotocols", [])
+    token = protocols[1] if len(protocols) > 1 and protocols[0] == "tams-auth" else ""
+    if not valid_access_token(token):
+        await ws.close(code=4401)
+        return
+    await ws.accept(subprotocol="tams-auth")
     ws_clients.append(ws)
     try:
         while True:

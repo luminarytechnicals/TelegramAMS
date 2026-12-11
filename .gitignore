@@ -1,0 +1,13 @@
+# Local credentials and Telegram session database
+backend/data/backend.env
+backend/data/*.session
+backend/data/*.session-journal
+backend/data/*.session-wal
+backend/data/*.session-shm
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
