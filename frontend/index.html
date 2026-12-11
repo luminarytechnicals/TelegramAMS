@@ -265,6 +265,7 @@
     gap: 8px;
   }
   .modal-msg {
+    white-space:pre-line;
     font-size: 13px;
     color: var(--dim);
     line-height: 1.6;
@@ -1229,6 +1230,7 @@ async function deleteChat(id, name) {
 async function runBulkOperation(ids, config) {
   if(!ids.length) return;
   const items = ids.map(id => allDialogs.find(x=>String(x.id)===String(id))).filter(Boolean);
+  if(!items.length) { addLog('WARN','No selected dialogs are available in the current list. Refresh and try again.'); return; }
   const preview = items.slice(0,4).map(item=>item.name || String(item.id)).join(', ');
   const remaining = Math.max(0,items.length-4);
   const estimatedSeconds = Math.ceil(Math.max(0,items.length-1)*7.6);
