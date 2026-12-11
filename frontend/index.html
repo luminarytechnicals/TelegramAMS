@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>LTMP — Luminary Telegram Management Panel</title>
+<title>LuminaryTAMS — Luminary Telegram Account Management System</title>
 
 <!-- Favicons & Website Logo in the Head -->
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none'%3E%3Cpath d='M50 5L90 25V60C90 78.5 73 91.5 50 95C27 91.5 10 78.5 10 60V25L50 5Z' fill='%23161b24' stroke='%2300e5b0' stroke-width='4'/%3E%3Cpath d='M55 25L32 55H50L45 75L68 45H50L55 25Z' fill='%2300e5b0'/%3E%3C/svg%3E">
@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none'%3E%3Cpath d='M50 5L90 25V60C90 78.5 73 91.5 50 95C27 91.5 10 78.5 10 60V25L50 5Z' fill='%23161b24' stroke='%2300e5b0' stroke-width='4'/%3E%3Cpath d='M55 25L32 55H50L45 75L68 45H50L55 25Z' fill='%2300e5b0'/%3E%3C/svg%3E">
 
 <!-- SEO Meta Tags -->
-<meta name="description" content="Luminary Telegram Management Panel (LTMP) - The ultimate premium, high-speed, local dashboard for bulk Telegram session management, statistics tracking, group leaving, and secure account control. Designed with advanced developer tools.">
+<meta name="description" content="Luminary Telegram Account Management System (LuminaryTAMS), a secure Telegram account management dashboard by Luminary Technicals.">
 <meta name="keywords" content="Telegram, Session Management, LTMP, Luminary Telegram, Bulk Leave, Session Control, Security, Telethon Dashboard">
 <meta name="author" content="AR. Abhinav Ranjan">
 <meta name="robots" content="noindex, nofollow, noarchive">
@@ -69,6 +69,13 @@
     --danger:#f87171;--warn:#fbbf24;--info:#60a5fa;--ok:#34d399;
     --radius:8px;
   }
+  .app-auth-gate{position:fixed;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;padding:22px;background:rgba(5,9,15,.88);backdrop-filter:blur(12px)}
+  .app-auth-gate.show{display:flex}
+  .app-auth-card{width:min(430px,100%);padding:30px;background:var(--bg2);border:1px solid var(--border);border-radius:16px;box-shadow:0 24px 80px #0009}
+  .app-auth-card h2{font-family:'Orbitron',sans-serif;font-size:19px;line-height:1.4;margin:0 0 8px;color:var(--text)}
+  .app-auth-card p{color:var(--dim);line-height:1.6;margin:0 0 20px}
+  .app-auth-card button{width:100%;justify-content:center;margin-top:12px;padding:11px}
+  .app-auth-error{min-height:20px;margin-top:12px;color:var(--danger);font-size:12px}
   body{background:var(--bg);color:var(--text);font-family:'Outfit',system-ui,sans-serif;font-size:13px;min-height:100vh}
   /* LAYOUT */
   .app{display:flex;height:100vh;overflow:hidden}
@@ -682,10 +689,24 @@
   </div><!-- /main -->
 </div><!-- /app -->
 
+<div id="app-auth-gate" class="app-auth-gate" role="dialog" aria-modal="true" aria-labelledby="app-auth-title">
+  <form class="app-auth-card" onsubmit="authenticateApp(event)">
+    <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--neon);font-weight:700;margin-bottom:12px">Luminary Technicals · Union Project</div>
+    <h2 id="app-auth-title">LuminaryTAMS access</h2>
+    <p>Enter the private application password to open the Telegram Account Management System.</p>
+    <label for="app-password">Application password</label>
+    <input id="app-password" type="password" autocomplete="current-password" minlength="24" required placeholder="Enter application password">
+    <button id="app-auth-submit" class="btn btn-primary" type="submit">Unlock dashboard</button>
+    <div id="app-auth-error" class="app-auth-error" role="alert"></div>
+  </form>
+</div>
+
 <script>
-const BASE = (typeof BACKEND_URL !== 'undefined' && BACKEND_URL && BACKEND_URL.trim()) ? BACKEND_URL.trim().replace(/\/+$/, '') : window.location.origin;
+const configuredBackendURL = String(window.BACKEND_URL || window.LTMP_BACKEND_URL || '').trim();
+const BASE = configuredBackendURL ? configuredBackendURL.replace(/\/+$/, '') : window.location.origin;
 let loginMethod = 'phone';
 let authorized = false;
+let appAccessToken = sessionStorage.getItem('luminarytams_access_token') || '';
 let allDialogs = [];
 let selectedChannels = new Set();
 let selectedChats = new Set();
@@ -737,7 +758,8 @@ function addLog(level, msg) {
   const cls = {INFO:'li',OK:'lo',WARN:'lw',ERROR:'le'}[level]||'li';
   const div = document.createElement('div');
   div.className = 'log-line';
-  div.innerHTML = `<span class="lt">${t}</span><span class="${cls}">[${level}]</span><span>${msg}</span>`;
+  div.innerHTML = `<span class="lt">${t}</span><span class="${cls}">[${level}]</span><span></span>`;
+  div.lastElementChild.textContent = String(msg);
   el.appendChild(div);
   el.scrollTop = el.scrollHeight;
 }
@@ -775,28 +797,96 @@ function showPage(id) {
   if(id==='dashboard') loadDashboard();
 }
 
+// ── application access ─────────────────────────────────────────
+function showAppAuthGate(message='Sign in with your LuminaryTAMS application password.') {
+  const gate = document.getElementById('app-auth-gate');
+  const error = document.getElementById('app-auth-error');
+  if(error) error.textContent = message;
+  if(gate) gate.classList.add('show');
+  const input = document.getElementById('app-password');
+  if(input) setTimeout(() => input.focus(), 50);
+}
+
+function hideAppAuthGate() {
+  const gate = document.getElementById('app-auth-gate');
+  if(gate) gate.classList.remove('show');
+  const error = document.getElementById('app-auth-error');
+  if(error) error.textContent = '';
+}
+
+async function authenticateApp(event) {
+  event.preventDefault();
+  const input = document.getElementById('app-password');
+  const button = document.getElementById('app-auth-submit');
+  const error = document.getElementById('app-auth-error');
+  const password = input.value;
+  button.disabled = true;
+  button.textContent = 'Checking access…';
+  error.textContent = '';
+  try {
+    const response = await fetch(BASE + '/api/auth/login', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({password})
+    });
+    const data = await response.json().catch(() => ({}));
+    if(!response.ok || !data.access_token) {
+      throw new Error(data.detail || data.message || `Access denied (HTTP ${response.status}).`);
+    }
+    appAccessToken = data.access_token;
+    sessionStorage.setItem('luminarytams_access_token', appAccessToken);
+    input.value = '';
+    hideAppAuthGate();
+    connectWS();
+    const status = await api('/api/status', 'GET', null, true);
+    if(status && status.authorized) await loadDashboard();
+    else if(status && status.detail) addLog('WARN', status.detail);
+    else showPage('login');
+  } catch(e) {
+    error.textContent = e.message || 'Could not verify application access.';
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Unlock dashboard';
+  }
+}
+
+function expireAppAccess() {
+  appAccessToken = '';
+  authorized = false;
+  sessionStorage.removeItem('luminarytams_access_token');
+  showAppAuthGate('Your application access expired. Sign in again to continue.');
+}
+
 // ── api ───────────────────────────────────────────────────────
 async function api(path, method='GET', body=null, silent=false) {
   if(!silent) showLoading(true);
   try {
-    const opts = {method, headers:{'Content-Type':'application/json'}};
+    const headers = {'Content-Type':'application/json'};
+    if(appAccessToken && path !== '/api/auth/login') headers.Authorization = `Bearer ${appAccessToken}`;
+    const opts = {method, headers};
     if(body) opts.body = JSON.stringify(body);
     const r = await fetch(BASE+path, opts);
     const text = await r.text();
     let data = {};
     try { data = text ? JSON.parse(text) : {}; } catch (_) { data = {status: 'error', message: text || `HTTP ${r.status}`}; }
-    if(!r.ok && !data.message) data.message = `HTTP ${r.status}`;
+    if(r.status === 401 && path !== '/api/auth/login') expireAppAccess();
+    if(!r.ok && !data.message && !data.detail) data.message = `HTTP ${r.status}`;
     if(!silent) showLoading(false);
     return data;
   } catch(e) {
     if(!silent) showLoading(false);
-    addLog('ERROR', 'Backend not reachable — is start.bat running? '+e.message);
+    addLog('ERROR', 'Backend not reachable: '+e.message);
     return null;
   }
 }
 
 // ── status poll ───────────────────────────────────────────────
 async function checkStatus() {
+  if(!appAccessToken) {
+    document.getElementById('api-chip').textContent = '🔒 App access required';
+    document.getElementById('conn-chip').textContent = '⚫ Locked';
+    return;
+  }
   const st = await api('/api/status', 'GET', null, true);
   if(!st) {
     document.getElementById('api-chip').textContent = '🔴 Backend offline';
@@ -1217,7 +1307,8 @@ function connectWS() {
         wsProto = url.protocol === 'https:' ? 'wss:' : 'ws:';
       } catch(e) {}
     }
-    const ws = new WebSocket(`${wsProto}//${wsHost}/ws`);
+    if(!appAccessToken) return;
+    const ws = new WebSocket(`${wsProto}//${wsHost}/ws`, ['tams-auth', appAccessToken]);
     ws.onmessage = (e) => {
       const {event, data} = JSON.parse(e.data);
       if(event==='authorized') { checkStatus(); addLog('OK','Logged in as '+data.name); }
@@ -1225,7 +1316,7 @@ function connectWS() {
       if(event==='log') addLog(data.level||'INFO', data.message);
     };
     ws.onerror = () => {};
-    ws.onclose = () => setTimeout(connectWS, 5000);
+    ws.onclose = () => { if(appAccessToken) setTimeout(connectWS, 5000); };
   } catch(e) {}
 }
 
@@ -1248,17 +1339,25 @@ window.addEventListener('hashchange', handleHash);
 async function initApp() {
   showLoading(true);
   try {
-    // Setup local storage logs and cookies for first load tracking
     sessionStorage.setItem('ltmp_last_load', new Date().toISOString());
     document.cookie = "ltmp_last_visit=" + new Date().toISOString() + "; path=/; max-age=31536000; SameSite=Lax";
-    
+    if(appAccessToken) {
+      const probe = await fetch(BASE + '/api/status', {headers:{Authorization:`Bearer ${appAccessToken}`}});
+      if(probe.status === 401) {
+        appAccessToken = '';
+        sessionStorage.removeItem('luminarytams_access_token');
+      }
+    }
+    if(!appAccessToken) {
+      showAppAuthGate();
+      return;
+    }
     connectWS();
     await checkStatus();
-    if (authorized) {
-      await loadDashboard();
-    }
+    if(authorized) await loadDashboard();
   } catch (e) {
     console.error("Init app error:", e);
+    showAppAuthGate('Could not verify access. Check the backend URL and service configuration.');
   } finally {
     showLoading(false);
   }
