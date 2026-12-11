@@ -1085,7 +1085,7 @@ function filterAndSortDialogs(list, scope) {
 
 function csvCell(value) {
   let text = String(value ?? '');
-  if(/^[=+@-]/.test(text) && !/^-?\\d+(\\.\\d+)?$/.test(text)) text = "'"+text;
+  if(/^[=+@-]/.test(text) && !Number.isFinite(Number(text))) text = "'"+text;
   return '"'+text.replace(/"/g,'""')+'"';
 }
 
@@ -1107,7 +1107,7 @@ function exportDialogs(scope) {
   const columns = ['id','name','type','unread','pinned','archived','date'];
   const rows = [columns.join(','), ...list.map(d=>columns.map(key=>csvCell(d[key])).join(','))];
   const filename = `luminarytams-${scope}-${new Date().toISOString().slice(0,10)}.csv`;
-  downloadTextFile(filename, String.fromCharCode(0xFEFF)+rows.join('\\r\\n'), 'text/csv;charset=utf-8');
+  downloadTextFile(filename, String.fromCharCode(0xFEFF)+rows.join(String.fromCharCode(13,10)), 'text/csv;charset=utf-8');
   addLog('OK',`Exported ${list.length} ${scope} to CSV.`);
 }
 
@@ -1116,7 +1116,7 @@ function exportLogs() {
     [...line.children].map(child=>child.textContent).join(' ')
   );
   if(!lines.length) { addLog('WARN','There are no activity entries to export.'); return; }
-  downloadTextFile(`luminarytams-activity-${new Date().toISOString().slice(0,10)}.txt`, lines.join('\\n'));
+  downloadTextFile(`luminarytams-activity-${new Date().toISOString().slice(0,10)}.txt`, lines.join(String.fromCharCode(10)));
   addLog('OK',`Exported ${lines.length} activity entries.`);
 }
 
@@ -1228,7 +1228,7 @@ async function runBulkOperation(ids, config) {
   const preview = items.slice(0,4).map(item=>item.name || String(item.id)).join(', ');
   const remaining = Math.max(0,items.length-4);
   const estimatedSeconds = Math.ceil(Math.max(0,items.length-1)*7.6);
-  const message = `${config.confirmText}\\n\\nSelected: ${items.length}\\n${preview}${remaining ? ` and ${remaining} more` : ''}\\n\\nEstimated minimum run time: about ${estimatedSeconds} seconds. The operation will stop if the server signals a rate limit.`;
+  const message = [config.confirmText,'',`Selected: ${items.length}`,`${preview}${remaining ? ` and ${remaining} more` : ''}`,'',`Estimated minimum run time: about ${estimatedSeconds} seconds. The operation will stop if the server signals a rate limit.`].join(String.fromCharCode(10));
   if(!await showConfirm(config.title,message,config.dangerous)) return;
   let completed = 0, failed = 0, attempted = 0, stoppedByLimit = false;
   for(let i=0;i<items.length;i++) {
