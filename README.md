@@ -4,10 +4,23 @@
 
 ## Architecture
 
-- Frontend: static web app in `frontend/` (deployed separately).
+- Frontend: static web app in `frontend/`, served by FastAPI from the same Render service.
 - Backend: Python FastAPI + Telethon in `backend/`.
-- Telegram session: stored under `STORAGE_DIR`; Render uses the persistent disk mounted at `/var/data`.
-- Application access: password exchange at `POST /api/auth/login`, returning a short-lived bearer token. All other `/api/*` routes require that token.
+- Telegram session: currently one shared session stored under `STORAGE_DIR`; Render should use the persistent disk mounted at `/var/data`.
+- Application access: currently one shared application password exchanged at `POST /api/auth/login` for a short-lived bearer token. All other `/api/*` routes require that token.
+- Important limitation: the current backend is **single-session and single-application-password**. It is not yet safe to offer as a multi-user SaaS or to let unrelated users connect accounts.
+
+## Current features
+
+- Phone + OTP and QR-code Telegram sign-in, including Telegram two-step verification.
+- Dashboard counts for channels, groups, private chats and unread messages.
+- Channel/group/chat tables with search, unread/pinned/archived filters and name/recent/unread sorting.
+- CSV export of the currently filtered dialog list.
+- Activity-log export and confirmed log clearing.
+- Guarded bulk leave/archive/delete workflows with a name preview, run-time estimate, pacing and rate-limit stop handling.
+- Confirmation prompts for destructive single-item actions.
+
+These productivity features improve the current single-session release. They do not add tenant isolation, individual Luminary Accounts identities, multi-account support, team workspaces or encrypted per-user session storage.
 
 ## Local setup (Windows)
 
@@ -62,5 +75,7 @@ The persistent disk requires a paid Render web-service plan. Review the Render p
 - Never commit `backend/data/backend.env`, Telegram credentials, or Telethon `.session` files.
 - Use Render environment variables for production secrets.
 - Keep the frontend origin allowlist precise.
-- The service currently manages one Telegram account and one Telethon session.
+- The service currently manages one Telegram account and one Telethon session shared by the service instance.
+- The app-level password is shared, not an individual user identity. Do not distribute it as a public registration method.
+- Before multi-user production use, implement individual identity, tenant-scoped authorization, per-account encrypted sessions, durable database storage, isolated Telethon clients and per-tenant rate limits/audit records.
 - Telegram account operations are destructive or privacy-sensitive; use the confirmation steps in the frontend before executing them.

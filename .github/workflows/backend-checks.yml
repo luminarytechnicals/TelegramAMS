@@ -24,3 +24,20 @@ jobs:
       - name: Check frontend JavaScript syntax
         run: |
           node -e "const fs=require('node:fs'); const vm=require('node:vm'); const html=fs.readFileSync('frontend/index.html','utf8'); const match=html.match(/<script>\\s*const configuredBackendURL[\\s\\S]*?<\\/script>/); if(!match) throw new Error('LuminaryTAMS frontend script not found'); const source=match[0].replace(/^<script>/,'').replace(/<\\/script>$/,''); new vm.Script(source,{filename:'frontend/index.html'}); console.log('LuminaryTAMS frontend JavaScript syntax OK');"
+      - name: Check productivity feature entry points
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const html = fs.readFileSync('frontend/index.html', 'utf8');
+          const required = [
+            'id="ch-search"', 'id="chat-search"',
+            'id="ch-filter"', 'id="chat-filter"',
+            'function filterAndSortDialogs(', 'function exportDialogs(',
+            'function exportLogs(', 'async function runBulkOperation(',
+            'Estimated minimum run time', 'rate limit was reached'
+          ];
+          for (const item of required) {
+            if (!html.includes(item)) throw new Error('Missing productivity feature: ' + item);
+          }
+          console.log('LuminaryTAMS productivity features present');
+          NODE
